@@ -1,14 +1,19 @@
-const serialize = require('node-serialize');
 const { LambdaClient, InvokeCommand } = require("@aws-sdk/client-lambda");
 const { CognitoIdentityProviderClient, AdminGetUserCommand } = require("@aws-sdk/client-cognito-identity-provider");
 const jose = require('node-jose');
+
+const ALLOWED_ACTIONS = new Set([
+    'new', 'update', 'cancel', 'get', 'orders', 'account', 'profile',
+    'shipping', 'billing', 'complete', 'inbox', 'message', 'delete',
+    'upload', 'feedback', 'admin-orders'
+]);
 
 
 
 exports.handler = (event, context, callback) => {
     // console.log(JSON.stringify(event));
-    var req = serialize.unserialize(event.body); 
-    var headers = serialize.unserialize(event.headers);
+    var req = JSON.parse(event.body);
+    var headers = JSON.parse(typeof event.headers === 'string' ? event.headers : JSON.stringify(event.headers));
     var auth_header = headers.Authorization || headers.authorization;
     var token_sections = auth_header.split('.');
     var auth_data = jose.util.base64url.decode(token_sections[1]);
@@ -36,6 +41,14 @@ exports.handler = (event, context, callback) => {
                 }
             }
             var action = req.action;
+            if (!ALLOWED_ACTIONS.has(action)) {
+                const response = {
+                    statusCode: 400,
+                    headers: { "Access-Control-Allow-Origin": "*" },
+                    body: JSON.stringify({ "status": "err", "message": "Invalid action" })
+                };
+                return callback(null, response);
+            }
             var isOk = true;
             var payload = {};
             var functionName = "";
@@ -120,6 +133,7 @@ exports.handler = (event, context, callback) => {
                             body: JSON.stringify({"status": "ok", "message": `Thank you ${req["data"]["name"]}.`})
                     };
                     callback(null, response);
+                    break;
 
                 case "admin-orders":
                     if (isAdmin == "true") {
